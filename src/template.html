@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voteball simulator</title>
+<meta name="claude:search" content="An interactive simulator of a third-party plan to deny any candidate 270 electoral votes and then deadlock the House contingent election. Pick an election year from 1992 to 2024 or a 2028 projection, click states on a US map, choose a vote-source scenario, and see the vote cost and whether 270 is blocked. A second stage lets you pick House seats and see whether any candidate reaches 26 state delegations. Scoreboard styling with red, blue and gold.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout idea: a scoreboard. Controls on top, then two stages, each a playing field (left) and a score panel (right). */
+  --bg:#eef0ec; --surface:#ffffff; --sunk:#f5f6f3; --ink:#17212b; --muted:#5a6672; --line:#d4d9d4;
+  --r:#c2412d; --r2:#e8a59a; --r1:#f5d6d0;
+  --d:#2b6cb8; --d2:#9dbfe6; --d1:#d3e2f4;
+  --t:#c9960c; --t-fill:#e9b82a; --on-t:#1d1500; --none:#c9ced0;
+  --good:#1f7a4d; --bad:#a23a2a;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0f151b; --surface:#18212b; --sunk:#131b23; --ink:#e7ecef; --muted:#9aa7b3; --line:#2c3945;
+    --r:#e2604c; --r2:#94392d; --r1:#592a25;
+    --d:#5b9be0; --d2:#2e5c96; --d1:#223d60;
+    --t:#d2a21c; --t-fill:#d2a21c; --on-t:#1d1500; --none:#3a4650;
+    --good:#4fbf87; --bad:#f08a78;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f151b; --surface:#18212b; --sunk:#131b23; --ink:#e7ecef; --muted:#9aa7b3; --line:#2c3945;
+  --r:#e2604c; --r2:#94392d; --r1:#592a25;
+  --d:#5b9be0; --d2:#2e5c96; --d1:#223d60;
+  --t:#d2a21c; --t-fill:#d2a21c; --on-t:#1d1500; --none:#3a4650;
+  --good:#4fbf87; --bad:#f08a78;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--display);font-weight:700;letter-spacing:.01em;margin:0;text-wrap:balance;line-height:1.05}
+h1{font-size:44px;text-transform:uppercase}
+h2{font-size:28px;text-transform:uppercase}
+h3{font-size:19px;text-transform:uppercase;letter-spacing:.04em}
+p{margin:0}
+.lede{max-width:68ch;color:var(--muted)}
+header{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.controls{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-end}
+.ctl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ctl>span,.lab{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+.seg button,.btn{background:var(--sunk);border:1px solid var(--line);border-radius:7px;padding:6px 11px;font-weight:500;font-variant-numeric:tabular-nums}
+.seg button:hover,.btn:hover{border-color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.btn.primary{background:var(--t-fill);color:var(--on-t);border-color:var(--t);font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--t);outline-offset:2px}
+.scen-note{color:var(--muted);font-size:14px;max-width:80ch}
+.stagehead{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+.stagehead .num{font-family:var(--display);font-weight:700;font-size:28px;color:var(--t)}
+.stage{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)} h1{font-size:34px}}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+/* map */
+#map{width:100%;height:auto;display:block}
+.unit{--f:var(--none)}
+.unit.hR{--f:var(--r2)} .unit.hR.close{--f:var(--r1)}
+.unit.hD{--f:var(--d2)} .unit.hD.close{--f:var(--d1)}
+.unit.sel{--f:var(--t-fill)}
+#map path.unit{fill:var(--f);stroke:var(--surface);stroke-width:1.2;cursor:pointer;transition:fill .12s}
+#map path.unit:hover{stroke:var(--ink);stroke-width:1.6}
+#map path.unit.na{fill-opacity:.38;cursor:not-allowed}
+#map text{font-family:var(--display);font-weight:600;font-size:13px;fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+#map text.sel{fill:var(--on-t)}
+#map text.na{opacity:.5}
+.chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.chip{background:var(--f);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-family:var(--display);font-weight:600;font-size:15px;min-width:44px}
+.chip.sel{color:var(--on-t);border-color:var(--t)}
+.chip.na{opacity:.45;cursor:not-allowed}
+.chip small{font-family:var(--body);font-weight:400;font-size:11px;opacity:.8;margin-left:3px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line)}
+/* scoreboard */
+.score .names{display:flex;justify-content:space-between;gap:8px;align-items:flex-end}
+.score .side{display:flex;flex-direction:column;min-width:0}
+.score .side b{font-family:var(--display);font-size:44px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.score .side span{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.side.mid{align-items:center} .side.right{align-items:flex-end}
+.evbar{position:relative;height:22px;border-radius:5px;overflow:hidden;display:flex;background:var(--none);margin-top:8px}
+.evbar div{height:100%}
+.evbar .gap{flex:1;background:var(--none)}
+.barwrap{position:relative;padding-bottom:18px}
+.tick{position:absolute;top:4px;height:30px;width:2px;background:var(--ink)}
+.ticklab{position:absolute;top:36px;font-size:11px;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 12px;font-weight:600;font-size:14px;border:1.5px solid currentColor}
+.pill.good{color:var(--good)} .pill.bad{color:var(--bad)} .pill.mid{color:var(--t)}
+.verdict{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.big{font-family:var(--display);font-weight:700;font-size:52px;line-height:1;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13.5px}
+.meter{position:relative;height:10px;border-radius:5px;background:var(--sunk);border:1px solid var(--line);margin:6px 0 20px}
+.meter>div{height:100%;border-radius:5px;background:var(--t-fill)}
+.meter .m5{position:absolute;left:50%;top:-4px;height:16px;width:2px;background:var(--ink)}
+.meter .m5l{position:absolute;left:50%;top:14px;transform:translateX(-50%);font-size:11px;color:var(--muted);white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.picked{display:flex;flex-wrap:wrap;gap:5px}
+.picked button{background:var(--sunk);border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.picked button:hover{border-color:var(--bad)}
+.note{background:var(--sunk);border-left:3px solid var(--t);border-radius:0 7px 7px 0;padding:9px 12px;font-size:13.5px}
+hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
+/* tables */
+.tablebox{overflow:auto;max-height:380px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;background:var(--surface);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);z-index:1}
+thead th button{background:none;border:0;padding:0;font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;font-weight:600}
+thead th button:hover{color:var(--ink)}
+tr.sel td{background:color-mix(in srgb,var(--t-fill) 22%,transparent)}
+td .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+td.na{color:var(--muted)}
+.mini{padding:2px 9px;font-size:12.5px}
+/* house */
+.tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+.tile{--f:var(--none);aspect-ratio:1/1;border-radius:6px;border:1px solid var(--line);background:var(--f);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;line-height:1.05;min-width:0}
+.tile b{font-family:var(--display);font-size:clamp(11px,1.9vw,17px);font-weight:700}
+.tile span{font-size:clamp(8px,1.1vw,11px);font-variant-numeric:tabular-nums}
+.tile.oR{--f:var(--r2)} .tile.oD{--f:var(--d2)} .tile.oT{--f:var(--t-fill);color:var(--on-t)}
+.tile.oN{background:repeating-linear-gradient(45deg,var(--none),var(--none) 4px,var(--sunk) 4px,var(--sunk) 8px)}
+.tile.has{border:2px solid var(--t)}
+.tile.cur{outline:3px solid var(--ink);outline-offset:1px}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.hbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--none)}
+.hbar div{height:100%}
+.hbarwrap{position:relative}
+.hbarwrap .tick{top:-3px;height:20px}
+.outcome{display:flex;flex-direction:column;gap:4px}
+.outcome .t{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.outcome .t b{font-weight:600}
+.methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px 28px;font-size:13.5px;color:var(--muted)}
+.methods h3{color:var(--ink);margin-bottom:4px}
+.methods ul{margin:0;padding-left:18px}
+.methods li{margin-bottom:4px}
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:var(--surface);border-radius:8px;padding:8px 11px;font-size:12.5px;max-width:270px;line-height:1.4;display:none;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#tip b{font-family:var(--display);font-size:17px;letter-spacing:.02em}
+input[type=range]{width:min(320px,70vw);accent-color:var(--t)}
+label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13.5px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Voteball simulator</h1>
+  <p class="lede">Can a third party win a few states, keep every candidate under 270 electoral votes, and then deadlock the House? Pick an election, click states to win them, and watch the vote bill. Built on Rob Bohn's thesis rules and the checks run on them.</p>
+</header>
+
+<section class="card">
+  <div class="controls">
+    <div class="ctl"><span>Election</span><div class="seg" id="years"></div></div>
+    <div class="ctl" id="natctl"><span id="natlab">2028 national margin</span><input type="range" id="nat" min="-2" max="12" step="0.5" value="3" aria-labelledby="natlab"></div>
+    <div class="ctl"><span>Where the votes come from</span><div class="seg" id="scens"></div></div>
+    <div class="ctl" id="safectl"><span>Stand-down rule</span><label class="chk"><input type="checkbox" id="anywhere"> Allow stand-down in close states too</label></div>
+  </div>
+  <p class="scen-note" id="scennote" style="margin-top:10px"></p>
+</section>
+
+<section class="col">
+  <div class="stagehead"><span class="num">1</span><h2>Deny 270 in the Electoral College</h2><span class="sub" id="yearline"></span></div>
+  <div class="stage">
+    <div class="col">
+      <div class="card col">
+        <svg id="map" viewBox="0 0 975 610" role="group" aria-label="Map of the United States. Click a state to win it for the third party."></svg>
+        <div class="chips" id="chips" aria-label="Small states and district electors"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="card col">
+        <div class="row" style="justify-content:space-between"><h3>Every state, priced</h3><span class="sub">Click a column to sort. Click a row's button to win or release it.</span></div>
+        <div class="tablebox"><table id="ptable"></table></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card col score" id="score"></div>
+      <div class="note" id="reality"></div>
+    </div>
+  </div>
+</section>
+
+<section class="col">
+  <div class="stagehead"><span class="num">2</span><h2>Deadlock the House</h2><span class="sub">Each state delegation casts one vote. A candidate needs 26. A delegation votes only when a majority of its members agree.</span></div>
+  <div class="card">
+    <div class="controls">
+      <div class="ctl" id="hpricectl"><span>Price a seat by</span><div class="seg" id="hprices"></div></div>
+      <div class="ctl" id="hswingctl"><span id="hswinglab">2028 House swing</span><input type="range" id="hswing" min="0" max="14" step="0.5" value="0" aria-labelledby="hswinglab"></div>
+      <div class="ctl"><span>Find the cheapest bloc that</span><div class="row"><button class="btn primary" id="hblock">Blocks 26</button><button class="btn primary" id="heither">Can elect either candidate</button><button class="btn" id="hclear">Clear seats</button></div></div>
+      <div class="ctl"><span>Limit</span><label class="chk"><input type="checkbox" id="nested"> Only inside my Stage 1 states</label></div>
+    </div>
+    <p class="scen-note" id="hnote" style="margin-top:10px"></p>
+  </div>
+  <div class="stage">
+    <div class="col">
+      <div class="card col">
+        <div class="tiles" id="tiles"></div>
+        <div class="legend" id="hlegend"></div>
+      </div>
+      <div class="card col" id="detail"></div>
+    </div>
+    <div class="col">
+      <div class="card col" id="hscore"></div>
+    </div>
+  </div>
+</section>
+
+<section class="card col">
+  <h3>How the numbers are made</h3>
+  <div class="methods">
+    <div><h3>Stage 1 rules</h3><ul>
+      <li>W and L are the two major-party votes in a state, O the strongest other candidate, N the people eligible who did not vote.</li>
+      <li>S1: q = max[O+1, ceil((W+L+2)/3), ceil((W+1)/2), ceil((L+1)/2)], all from major-party voters.</li>
+      <li>S2: k = max[ceil((W+1)/4), ceil((L+1)/4), ceil((O+1)/3)], cost 3k, a third each from W, L and N.</li>
+      <li>S3: q = max(W, L, O) + 1, all from N, allowed only when q fits inside N.</li>
+      <li>Stand-down: the trailing major party leaves its line empty and its voters back the third party. Price shown is the crossover still needed from the leading party, floor((W-L)/2)+1. By default only states with a margin of 10 points or more qualify.</li>
+      <li>Maine and Nebraska: the two statewide electors and each district are separate units in the years they split. Statewide plus districts costs the larger of the two bills.</li>
+    </ul></div>
+    <div><h3>How close to the thesis</h3><ul>
+      <li>The cheapest-plan button solves each year exactly. S1 matches thesis Table 5.2 in every election (within 0.01%).</li>
+      <li>S2 and S3 use public turnout tables for N, not the thesis's frozen files. They match Table 5.2 within 0.01% in most years; the widest gaps are S3 in 2004 (0.75% low), S3 in 2020 (0.23% low) and S2 in 2012 (0.21% high).</li>
+      <li>The thesis totals reproduce only when Maine and Nebraska are left out of S2 and S3, so this page does the same.</li>
+      <li>Stand-down results match the stand-down scenario write-up for all nine elections.</li>
+      <li>Returns: MIT Election Lab. Turnout and eligible population: US Elections Project and UF Election Lab.</li>
+    </ul></div>
+    <div><h3>2028 projection</h3><ul>
+      <li>2028 is a what-if, not a forecast. It takes the 2024 two-party vote in each state and shifts every state by the same amount to hit the national margin on the slider. Turnout stays at 2024 levels.</li>
+      <li>Maine and Nebraska count toward 270 but cannot be targeted. Third candidates are ignored. S3 for 2028 is new on this page.</li>
+      <li>The 2028 House starts from the November 2026 results (260 D, 175 R, with two Louisiana runoffs assumed Republican) and swings every district toward Republicans by the slider amount. No vote prices exist for it yet, so it counts seats only. California and New York margins are partly placeholders.</li>
+    </ul></div>
+    <div><h3>Stage 2 rules</h3><ul>
+      <li>Seats are those elected the same November, since the new House runs a contingent election.</li>
+      <li>Seat prices apply the S1 rule to the House race. The stand-down route uses the crossover price where the seat's party leads by 15 points or more and S1 elsewhere.</li>
+      <li>Blocking means no candidate carries 26 delegations while the bloc votes for its own candidate. Elect-either means the bloc can also hand 26 to whichever major candidate it chooses.</li>
+      <li>Seat counts match thesis Table 6.1 in all nine elections. Uncontested seats with no printed vote are imputed.</li>
+      <li>If the House stays deadlocked on January 20, the vice president chosen by the Senate acts as president.</li>
+    </ul></div>
+  </div>
+</section>
+</div>
+<div id="tip" role="status"></div>
+
+<script>/*ENGINE*/</script>
+<script>
+const DATA = /*DATA*/;
+const NAMES = {AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
+const SMALL = ["VT","NH","MA","RI","CT","NJ","DE","MD","DC"];
+const NUDGE = {FL:[14,4],LA:[-9,0],MI:[9,14],CA:[-8,0],ID:[0,12],KY:[6,2],WV:[-3,4],HI:[10,6],MN:[-6,0],OK:[10,0],TN:[0,1],NY:[6,0],VA:[6,2]};
+const TILE = {AK:[0,0],ME:[11,0],VT:[10,1],NH:[11,1],WA:[1,2],ID:[2,2],MT:[3,2],ND:[4,2],MN:[5,2],IL:[6,2],WI:[7,2],MI:[8,2],NY:[9,2],RI:[10,2],MA:[11,2],OR:[1,3],NV:[2,3],WY:[3,3],SD:[4,3],IA:[5,3],IN:[6,3],OH:[7,3],PA:[8,3],NJ:[9,3],CT:[10,3],CA:[1,4],UT:[2,4],CO:[3,4],NE:[4,4],MO:[5,4],KY:[6,4],WV:[7,4],VA:[8,4],MD:[9,4],DE:[10,4],AZ:[2,5],NM:[3,5],KS:[4,5],AR:[5,5],TN:[6,5],NC:[7,5],SC:[8,5],OK:[4,6],LA:[5,6],MS:[6,6],AL:[7,6],GA:[8,6],HI:[0,7],TX:[4,7],FL:[9,7]};
+const SCEN = {
+  S1:["S1 defections","S1. Every vote comes from people who voted Republican or Democratic, split in the cheapest workable way. This is the thesis's best-case floor."],
+  S2:["S2 equal thirds","S2. One third from the leading party's voters, one third from the other party's, one third from people who did not vote."],
+  S3:["S3 nonvoters only","S3. Nobody switches. Every vote is a new voter, so a state is available only if it has enough nonvoters."],
+  S4:["Stand-down","Stand-down. The weaker major party leaves its line empty and backs the third party, as Nebraska Democrats did for Dan Osborn. The price is the crossover still needed from the leading party."]
+};
+const REALITY = {
+  1992:"Forecast check. Using a plain pre-election forecast (the prior election's state lean plus Gallup's final poll), winning every contested state blocked 270 in only 14% of simulations. Clinton's safe states alone held 284 electors.",
+  1996:"Forecast check. Using a plain pre-election forecast (prior state lean plus Gallup's final poll), winning every contested state blocked 270 in 95% of simulations.",
+  2000:"Forecast check. Using a plain pre-election forecast (prior state lean plus Gallup's final poll), winning every contested state blocked 270 in 100% of simulations.",
+  2004:"Forecast check. Using a plain pre-election forecast (prior state lean plus Gallup's final poll), winning every contested state blocked 270 in 100% of simulations.",
+  2008:"Forecast check, S1. The cheapest list is only known after the votes are counted. Fixed in advance and run against FiveThirtyEight's final forecast, it blocked 270 in 68% of simulations. Winning every contested state blocked in 1%, because Obama's safe states alone held 291 electors.",
+  2012:"Forecast check, S1. Fixed in advance and run against FiveThirtyEight's final forecast, the cheapest list blocked 270 in 66% of simulations. Winning every contested state blocked in 12%, because Obama's safe states alone held 271 electors.",
+  2016:"Forecast check, S1. Fixed in advance and run against FiveThirtyEight's final forecast, the cheapest list blocked 270 in 16% of simulations. Winning every contested state blocked in 99%, at 12.9% of the national vote.",
+  2020:"Forecast check, S1. Fixed in advance and run against FiveThirtyEight's final forecast, the cheapest list blocked 270 in 14% of simulations. Winning every contested state blocked in 94%, at 11.2% of the national vote.",
+  2024:"Forecast check, S1. Fixed in advance and run against 538's final forecast, the cheapest list blocked 270 in 32% of simulations. Winning every contested state blocked in 97%, at 10.0% of the national vote. The seven toss-up states alone blocked in 92% at 6.8%.",
+  2028:"Forecast check, S1. With the national margin uncertain (centred on D+3, give or take 6), the ten red states of the 2024 plan block 270 in 20% of simulations. The cheapest red-plus-blue lists block in 50% at 3.67% of the vote. The seven swing states block in 88% at 6.77%."
+};
+const SWING7 = ["AZ","GA","MI","NC","NV","PA","WI"];
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const $ = id => document.getElementById(id);
+const el = (tag, attrs, html) => { const e = document.createElement(tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; };
+
+const S = { year:"2024", scen:"S1", anywhere:false, nat:3, sel:new Set(), sort:"ppe", dir:1,
+            hsel:new Set(), hprice:"unit", hswing:0, hstate:null, nested:false, hmsg:"" };
+let SEATS = null, seatErr = null, UNITS = [], HS = [];
+
+function yr(){ return S.year === "2028" ? {R:"Republican", D:"Democrat", nat:DATA.nat28, other:"", thesis:null} : DATA.years[S.year]; }
+function safe(){ return S.anywhere ? 0 : 10; }
+function computeUnits(){ UNITS = S.year === "2028" ? VB.projectedUnits(DATA.base28, S.nat) : VB.historicUnits(DATA.years[S.year]); }
+function P(u){ return VB.price(u, S.scen, safe()); }
+function unitName(u){ const p = u.u.split("-"); return p.length > 1 ? NAMES[p[0]] + " district " + (+p[1]) : (isSplit(u.u) ? NAMES[u.u] + " statewide" : NAMES[u.u]); }
+function isSplit(s){ return UNITS.some(x => x.parent === s); }
+function whyText(u){
+  const w = VB.why(u, S.scen, safe());
+  if (!w) return "";
+  if (w === "split") return "Counts toward 270, but the 2028 projection does not target Maine or Nebraska.";
+  if (w === "nopool") return "The thesis measures no nonvoter pool here, so S2 and S3 skip Maine, Nebraska and their districts.";
+  if (w === "contested") return "Margin under 10 points. A major party would not stand down in a state it can win. Tick the stand-down box above to test it anyway.";
+  if (w === "thin") return "The trailing party has too few voters here to supply its share.";
+  if (S.scen === "S3") return "Not enough nonvoters: needs " + fmt(Math.max(u.R, u.D, u.O) + 1) + ", pool is " + fmt(Math.max(u.pool, 0)) + ".";
+  return "Not enough nonvoters here to supply a third of the votes.";
+}
+
+/* ---------- controls ---------- */
+function buildControls(){
+  const ys = Object.keys(DATA.years).concat(["2028"]);
+  ys.forEach(y => { const b = el("button", {"data-y":y, type:"button"}, y === "2028" ? "2028 what-if" : y); b.onclick = () => { S.year = y; S.sel = new Set(); S.hsel = new Set(); S.hstate = null; S.hmsg = ""; if (y === "2028") S.hprice = "unit"; computeUnits(); loadHouse(); render(); }; $("years").appendChild(b); });
+  Object.keys(SCEN).forEach(k => { const b = el("button", {"data-s":k, type:"button"}, SCEN[k][0]); b.onclick = () => { S.scen = k; prune(); render(); }; $("scens").appendChild(b); });
+  $("anywhere").onchange = e => { S.anywhere = e.target.checked; prune(); render(); };
+  $("nat").oninput = e => { S.nat = +e.target.value; computeUnits(); prune(); render(); };
+  [["unit","Seat count"],["S1","S1 votes"],["RT","Stand-down route"]].forEach(a => { const b = el("button", {"data-h":a[0], type:"button"}, a[1]); b.onclick = () => { S.hprice = a[0]; S.hmsg = ""; renderHouse(); }; $("hprices").appendChild(b); });
+  $("hswing").oninput = e => { S.hswing = +e.target.value; S.hmsg = ""; loadHouse(); renderHouse(); };
+  $("nested").onchange = e => { S.nested = e.target.checked; };
+  $("hblock").onclick = () => houseSolve("block");
+  $("heither").onclick = () => houseSolve("either");
+  $("hclear").onclick = () => { S.hsel = new Set(); S.hmsg = ""; renderHouse(); };
+}
+function prune(){ const keep = new Set(); UNITS.forEach(u => { if (S.sel.has(u.u) && P(u) !== null) keep.add(u.u); }); S.sel = keep; }
+function toggle(name){
+  const u = UNITS.find(x => x.u === name); if (!u || P(u) === null) return;
+  if (S.sel.has(name)) S.sel.delete(name); else S.sel.add(name);
+  render();
+}
+
+/* ---------- map ---------- */
+function buildMap(){
+  const svg = $("map"), NS = "http://www.w3.org/2000/svg";
+  Object.keys(DATA.map).forEach(s => {
+    const p = document.createElementNS(NS, "path"); p.setAttribute("d", DATA.map[s].d); p.setAttribute("data-u", s); p.setAttribute("tabindex", "0"); p.setAttribute("role", "button");
+    svg.appendChild(p);
+  });
+  Object.keys(DATA.map).forEach(s => {
+    if (SMALL.indexOf(s) >= 0) return;
+    const c = DATA.map[s].c, n = NUDGE[s] || [0,0], t = document.createElementNS(NS, "text");
+    t.setAttribute("x", c[0] + n[0]); t.setAttribute("y", c[1] + n[1]); t.setAttribute("data-l", s); t.textContent = s; svg.appendChild(t);
+  });
+  const wire = root => {
+    root.addEventListener("click", e => { const t = e.target.closest("[data-u]"); if (t) toggle(t.getAttribute("data-u")); });
+    root.addEventListener("keydown", e => { const t = e.target.closest("[data-u]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(t.getAttribute("data-u")); } });
+    root.addEventListener("pointermove", e => { const t = e.target.closest("[data-u]"); if (t) showTip(t.getAttribute("data-u"), e.clientX, e.clientY); else hideTip(); });
+    root.addEventListener("pointerleave", hideTip);
+    root.addEventListener("focusin", e => { const t = e.target.closest("[data-u]"); if (t) { const r = t.getBoundingClientRect(); showTip(t.getAttribute("data-u"), r.left + r.width / 2, r.top + r.height / 2); } });
+    root.addEventListener("focusout", hideTip);
+  };
+  wire(svg); wire($("chips"));
+}
+function cls(u){ return "unit h" + u.hold + (u.m < 10 ? " close" : "") + (S.sel.has(u.u) ? " sel" : "") + (P(u) === null ? " na" : ""); }
+function renderMap(){
+  const by = {}; UNITS.forEach(u => by[u.u] = u);
+  $("map").querySelectorAll("path").forEach(p => { const u = by[p.getAttribute("data-u")]; p.setAttribute("class", cls(u));
+    p.setAttribute("aria-label", unitName(u) + ", " + u.ev + " electors" + (S.sel.has(u.u) ? ", won by the third party" : "")); p.setAttribute("aria-pressed", S.sel.has(u.u)); });
+  $("map").querySelectorAll("text").forEach(t => { const u = by[t.getAttribute("data-l")]; t.setAttribute("class", (S.sel.has(u.u) ? "sel" : "") + (P(u) === null ? " na" : "")); });
+  const chips = $("chips"); chips.innerHTML = "";
+  const list = SMALL.concat(UNITS.filter(u => u.parent).map(u => u.u));
+  list.forEach(n => { const u = by[n]; const b = el("button", {"data-u":n, type:"button", class:"chip " + cls(u), "aria-pressed":S.sel.has(n)}, n.replace("-0","-") + "<small>" + u.ev + "</small>"); chips.appendChild(b); });
+  const Y = yr();
+  $("legend").innerHTML = [["var(--r2)", Y.R + ", ahead by 10+"],["var(--r1)", Y.R + ", under 10"],["var(--d2)", Y.D + ", ahead by 10+"],["var(--d1)", Y.D + ", under 10"],["var(--t-fill)","Won by the third party"]]
+    .map(a => "<span><i style=\"background:" + a[0] + "\"></i>" + a[1] + "</span>").join("") + "<span>Faded: not available in this scenario</span>";
+}
+function showTip(name, x, y){
+  const u = UNITS.find(q => q.u === name); if (!u) return; const Y = yr(), p = P(u), tip = $("tip");
+  let h = "<b>" + unitName(u) + " · " + u.ev + " EV</b><br>" + Y.R + " " + fmt(u.R) + " · " + Y.D + " " + fmt(u.D) + (u.O ? "<br>Strongest other candidate " + fmt(u.O) : "") +
+    "<br>" + (u.hold === "R" ? Y.R : Y.D) + " ahead by " + u.m.toFixed(1) + " points";
+  if (p === null) h += "<br><br>" + whyText(u);
+  else h += "<br><br>Price: <b>" + fmt(p) + "</b> votes" + (S.scen === "S4" ? " of crossover, " + fmt(u.SDt) + " in total" : "") + "<br>" + fmt(p / u.ev) + " per elector";
+  tip.innerHTML = h; tip.style.display = "block";
+  const w = tip.offsetWidth, ht = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x + 14)) + "px";
+  tip.style.top = Math.max(8, (y + ht + 24 > window.innerHeight ? y - ht - 12 : y + 16)) + "px";
+}
+function hideTip(){ $("tip").style.display = "none"; }
+
+/* ---------- stage 1 scoreboard ---------- */
+function renderScore(){
+  const Y = yr(), t = VB.tally(UNITS, S.sel), base = VB.tally(UNITS, new Set());
+  const cost = VB.planCost(UNITS, S.sel, P), opt = VB.solvePres(UNITS, S.scen, safe());
+  const pct = 100 * cost / Y.nat;
+  const is28 = S.year === "2028", the = is28 ? "the " : "";
+  let h = "<div class=\"names\"><div class=\"side\"><span>" + Y.D + "</span><b style=\"color:var(--d)\">" + t.D + "</b></div>" +
+    "<div class=\"side mid\"><span>Third party</span><b style=\"color:var(--t)\">" + t.T + "</b></div>" +
+    "<div class=\"side right\"><span>" + Y.R + "</span><b style=\"color:var(--r)\">" + t.R + "</b></div></div>" +
+    "<div class=\"barwrap\"><div class=\"evbar\" role=\"img\" aria-label=\"Electoral votes: " + Y.D + " " + t.D + ", third party " + t.T + ", " + Y.R + " " + t.R + "\">" +
+    "<div style=\"width:" + (t.D / 5.38) + "%;background:var(--d)\"></div><div style=\"width:" + (t.T / 5.38) + "%;background:var(--t-fill);border-left:2px solid var(--surface);border-right:2px solid var(--surface)\"></div><div style=\"width:" + (t.R / 5.38) + "%;background:var(--r)\"></div></div>" +
+    "<div class=\"tick\" style=\"left:calc(50% - 1px)\"></div><div class=\"ticklab\" style=\"left:50%\">270 to win</div></div>";
+  h += "<div class=\"verdict\">";
+  if (t.blocked){
+    const cR = t.R + t.T >= 270, cD = t.D + t.T >= 270;
+    h += "<span class=\"pill good\">✓ Blocked. Nobody reaches 270</span><span class=\"sub\">The House now picks the president." +
+      (t.T ? " Your " + t.T + " electors could still hand 270 to " + (cR && cD ? "either candidate, so the bloc is a kingmaker." : cR ? the + Y.R + " only." : cD ? the + Y.D + " only." : "neither candidate.") : "") + "</span>";
+  } else {
+    const L = t.R >= 270 ? "R" : "D";
+    h += "<span class=\"pill bad\">✕ " + (is28 ? "The " : "") + Y[L] + " still wins with " + t[L] + "</span><span class=\"sub\">Take " + (t[L] - 269) + " more elector" + (t[L] - 269 === 1 ? "" : "s") + " from " + (is28 ? (L === "R" ? "Republican" : "Democratic") : Y[L] + "'s") + " states to block.</span>";
+  }
+  h += "</div><hr>";
+  h += "<div><div class=\"lab\">" + (S.scen === "S4" ? "Crossover votes needed" : "Votes the third party needs") + "</div><div class=\"big\">" + fmt(cost) + "</div>" +
+    "<div class=\"sub\">" + pct.toFixed(2) + "% of the " + fmt(Y.nat) + " votes cast for president" + (S.year === "2028" ? " in 2024" : "") +
+    (S.scen === "S4" && S.sel.size ? ". Counting the stand-down party's own voters, the third party polls " + fmt(VB.planCost(UNITS, S.sel, u => u.SDt)) + " in these states" : "") + ".</div>" +
+    "<div class=\"meter\" role=\"img\" aria-label=\"" + pct.toFixed(2) + " percent against a 5 percent benchmark\"><div style=\"width:" + Math.min(100, pct * 10) + "%\"></div><div class=\"m5\"></div><div class=\"m5l\">5% benchmark</div></div></div>";
+  h += "<div class=\"row\"><button class=\"btn primary\" id=\"bopt\" type=\"button\"" + (opt.units ? "" : " disabled") + ">Show the cheapest plan</button>" +
+    (S.year === "2024" || S.year === "2028" ? "<button class=\"btn\" id=\"bswing\" type=\"button\">Seven swing states</button>" : "") +
+    "<button class=\"btn\" id=\"bclear\" type=\"button\">Clear</button></div>";
+  const si = {S1:0, S2:1, S3:2}[S.scen];
+  h += "<div class=\"sub\">" + (opt.units ? "Cheapest possible here: <b style=\"color:var(--ink)\">" + fmt(opt.cost) + "</b> votes to remove " + opt.need + " electors (" + (100 * opt.cost / Y.nat).toFixed(2) + "%)." +
+      (Y.thesis && si != null ? " Thesis Table 5.2 reports " + fmt(Y.thesis[si]) + "." : "") +
+      (S.sel.size && t.blocked && cost > opt.cost ? " Your plan costs " + fmt(cost - opt.cost) + " more." : (S.sel.size && t.blocked && cost === opt.cost ? " You found it." : ""))
+    : (opt.need ? "No plan can block 270 under this scenario with the states available." : "Nobody has 270 to begin with.")) + "</div>";
+  if (S.sel.size){
+    h += "<div><div class=\"lab\" style=\"margin-bottom:5px\">Your states (click to release)</div><div class=\"picked\">" +
+      UNITS.filter(u => S.sel.has(u.u)).map(u => "<button type=\"button\" data-rm=\"" + u.u + "\">" + u.u + " · " + u.ev + " · " + fmt(P(u)) + "</button>").join("") + "</div></div>";
+  }
+  const sc = $("score"); sc.innerHTML = h;
+  $("bopt").onclick = () => { if (opt.units) { S.sel = new Set(opt.units); render(); } };
+  $("bclear").onclick = () => { S.sel = new Set(); render(); };
+  if ($("bswing")) $("bswing").onclick = () => { S.sel = new Set(SWING7.filter(s => { const u = UNITS.find(x => x.u === s); return u && P(u) !== null; })); render(); };
+  sc.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => toggle(b.getAttribute("data-rm")));
+  $("reality").textContent = REALITY[S.year];
+}
+
+/* ---------- stage 1 table ---------- */
+const COLS = [["u","State"],["ev","EV"],["hold","Carried by"],["m","Margin"],["p","Price"],["ppe","Per elector"]];
+function renderTable(){
+  const Y = yr();
+  const rows = UNITS.map(u => { const p = P(u); return {u:u, p:p, ppe:p === null ? null : p / u.ev}; });
+  const k = S.sort, d = S.dir;
+  rows.sort((a, b) => {
+    let x, y;
+    if (k === "u") { x = a.u.u; y = b.u.u; return d * (x < y ? -1 : x > y ? 1 : 0); }
+    if (k === "p" || k === "ppe") { x = a[k]; y = b[k]; if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1; return d * (x - y); }
+    if (k === "hold") return d * (a.u.hold < b.u.hold ? -1 : a.u.hold > b.u.hold ? 1 : a.u.m - b.u.m);
+    return d * (a.u[k] - b.u[k]);
+  });
+  let h = "<thead><tr>" + COLS.map(c => "<th><button type=\"button\" data-sort=\"" + c[0] + "\">" + c[1] + (S.sort === c[0] ? (S.dir > 0 ? " ▲" : " ▼") : "") + "</button></th>").join("") + "<th></th></tr></thead><tbody>";
+  rows.forEach(r => { const u = r.u, on = S.sel.has(u.u);
+    h += "<tr class=\"" + (on ? "sel" : "") + "\"><td>" + unitName(u) + "</td><td>" + u.ev + "</td><td><span class=\"dot\" style=\"background:var(--" + (u.hold === "R" ? "r" : "d") + ")\"></span>" + (u.hold === "R" ? Y.R : Y.D) + "</td><td>" + u.m.toFixed(1) + "</td>" +
+      (r.p === null ? "<td class=\"na\" colspan=\"2\" title=\"" + whyText(u).replace(/"/g, "&quot;") + "\">not available</td><td></td>"
+        : "<td>" + fmt(r.p) + "</td><td>" + fmt(r.ppe) + "</td><td><button type=\"button\" class=\"btn mini\" data-t=\"" + u.u + "\">" + (on ? "Release" : "Win") + "</button></td>") + "</tr>"; });
+  const tb = $("ptable"); tb.innerHTML = h + "</tbody>";
+  tb.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { const c = b.getAttribute("data-sort"); if (S.sort === c) S.dir = -S.dir; else { S.sort = c; S.dir = 1; } renderTable(); });
+  tb.querySelectorAll("[data-t]").forEach(b => b.onclick = () => toggle(b.getAttribute("data-t")));
+}
+
+/* ---------- house ---------- */
+function loadHouse(){
+  if (S.year === "2028") {
+    HS = DATA.house26.map(a => { const m = a[2] - S.hswing; return {id:a[0] + "-" + (a[1] || "AL"), st:a[0], di:a[1], hold:m > 0 ? "D" : "R", name:"", m:Math.abs(m), unit:1, S1:1, RT:1}; });
+  } else HS = SEATS ? (SEATS[S.year] || []) : [];
+}
+function parseSeats(txt){
+  const out = {};
+  txt.trim().split("\n").slice(1).forEach(l => { const a = l.split(",");
+    const s = VB.priceSeat({id:a[1] + "-" + (a[2] === "0" ? "AL" : a[2]), st:a[1], di:+a[2], hold:a[3], name:a[4], W:+a[5], L:+a[6], O:+a[7], total:+a[8], safe15:a[9].trim() === "1"});
+    s.m = 100 * (s.W - s.L) / s.total; (out[a[0]] = out[a[0]] || []).push(s); });
+  return out;
+}
+function allowedStates(){ if (!S.nested) return null; const a = new Set(); S.sel.forEach(u => a.add(u.slice(0, 2))); return a; }
+function houseSolve(mode){
+  if (!HS.length) return;
+  const key = S.year === "2028" ? "unit" : S.hprice, al = allowedStates();
+  if (al && !al.size) { S.hmsg = "Pick some Stage 1 states first, or untick the limit."; renderHouse(); return; }
+  const r = VB.solveHouse(HS, key, mode, al);
+  if (!r) { S.hmsg = "No bloc " + (al ? "inside your Stage 1 states " : "") + "can do that in this House."; renderHouse(); return; }
+  S.hsel = new Set(r.seats);
+  S.hmsg = r.n ? "Cheapest bloc that " + (mode === "block" ? "blocks 26" : "can elect either candidate") + (al ? " inside your Stage 1 states" : "") + ": " + r.n + " seat" + (r.n === 1 ? "" : "s") + (key === "unit" ? "" : ", " + fmt(r.cost) + " votes") + ". Other blocs can tie it on seat count."
+    : (mode === "block" ? "This House is already deadlocked. Nobody has 26 delegations, so no bloc is needed to block." : "");
+  S.hstate = null; renderHouse();
+}
+function renderHouse(){
+  const is28 = S.year === "2028", Y = yr();
+  $("hpricectl").style.display = is28 ? "none" : ""; $("hswingctl").style.display = is28 ? "" : "none";
+  $("hprices").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.getAttribute("data-h") === S.hprice));
+  if (is28) $("hswinglab").textContent = "Swing toward Republicans since Nov 2026: " + S.hswing.toFixed(1) + " points";
+  $("hnote").textContent = is28 ? "A January 2029 contingent election would be run by the House elected in November 2028. This starts from the November 2026 map and lets you swing it back toward Republicans. Seats are counted, not priced."
+    : "This is the House elected in November " + S.year + ", which would have run the contingent election. Click a state, then pick the seats the third party wins.";
+  const tiles = $("tiles"), det = $("detail"), sc = $("hscore");
+  if (!HS.length) { tiles.innerHTML = ""; det.innerHTML = "<p class=\"sub\">" + (seatErr ? "The House seat file did not load, so Stage 2 is unavailable for 1992 to 2024. Reload the page to try again. The 2028 what-if still works." : "Loading House seats…") + "</p>"; sc.innerHTML = ""; $("hlegend").innerHTML = ""; return; }
+  const T = VB.houseTally(HS, S.hsel);
+  tiles.innerHTML = "";
+  Object.keys(TILE).forEach(s => { const o = T.states[s]; if (!o) return;
+    const b = el("button", {type:"button", "data-st":s, class:"tile o" + (o.own || "N") + (o.k ? " has" : "") + (S.hstate === s ? " cur" : ""),
+      style:"grid-column:" + (TILE[s][0] + 1) + ";grid-row:" + (TILE[s][1] + 1),
+      "aria-label":NAMES[s] + ": " + o.r + " Republican, " + o.d + " Democratic, " + o.k + " third party. " + (o.own ? "Votes " + (o.own === "T" ? "third party" : o.own) : "No majority, casts no vote")},
+      "<b>" + s + "</b><span>" + o.r + "R " + o.d + "D" + (o.k ? " " + o.k + "T" : "") + "</span>");
+    b.onclick = () => { S.hstate = S.hstate === s ? null : s; renderHouse(); };
+    tiles.appendChild(b); });
+  $("hlegend").innerHTML = [["var(--r2)","Votes Republican"],["var(--d2)","Votes Democratic"],["var(--t-fill)","Votes third party"],["repeating-linear-gradient(45deg,var(--none),var(--none) 3px,var(--sunk) 3px,var(--sunk) 6px)","No majority, no vote"]]
+    .map(a => "<span><i style=\"background:" + a[0] + "\"></i>" + a[1] + "</span>").join("") + "<span>Gold outline: has third-party members</span>";
+  // detail
+  const key = is28 ? "unit" : S.hprice;
+  if (!S.hstate) det.innerHTML = "<h3>Pick a delegation</h3><p class=\"sub\">Click a state tile to list its seats. " + (S.hsel.size ? "Your bloc: " + Array.from(S.hsel).sort().join(", ") + "." : "No seats chosen yet.") + "</p>";
+  else {
+    const list = HS.filter(x => x.st === S.hstate).sort((a, b) => (a[key] - b[key]) || (a.m - b.m) || (a.di - b.di));
+    let h = "<div class=\"row\" style=\"justify-content:space-between\"><h3>" + NAMES[S.hstate] + "</h3><span class=\"sub\">" + list.length + " seat" + (list.length === 1 ? "" : "s") + ", cheapest first</span></div><div class=\"tablebox\"><table><thead><tr><th>Seat</th>" + (is28 ? "" : "<th>Winner</th>") + "<th>Party</th><th>Margin</th>" + (is28 ? "" : "<th>" + (key === "RT" ? "Route price" : "S1 price") + "</th>") + "<th></th></tr></thead><tbody>";
+    list.forEach(x => { const on = S.hsel.has(x.id);
+      h += "<tr class=\"" + (on ? "sel" : "") + "\"><td>" + x.id + "</td>" + (is28 ? "" : "<td style=\"text-align:left\">" + x.name + "</td>") + "<td><span class=\"dot\" style=\"background:var(--" + (x.hold === "R" ? "r" : "d") + ")\"></span>" + x.hold + "</td><td>" + x.m.toFixed(1) + "</td>" +
+        (is28 ? "" : "<td>" + fmt(key === "RT" ? x.RT : x.S1) + "</td>") + "<td><button type=\"button\" class=\"btn mini\" data-seat=\"" + x.id + "\">" + (on ? "Release" : "Win") + "</button></td></tr>"; });
+    det.innerHTML = h + "</tbody></table></div>";
+    det.querySelectorAll("[data-seat]").forEach(b => b.onclick = () => { const id = b.getAttribute("data-seat"); if (S.hsel.has(id)) S.hsel.delete(id); else S.hsel.add(id); S.hmsg = ""; renderHouse(); });
+  }
+  // scoreboard
+  const bar = (r, d, t, n) => "<div class=\"hbarwrap\"><div class=\"hbar\"><div style=\"width:" + r * 2 + "%;background:var(--r)\"></div><div style=\"width:" + t * 2 + "%;background:var(--t-fill)\"></div><div style=\"width:" + n * 2 + "%;background:var(--none)\"></div><div style=\"width:" + d * 2 + "%;background:var(--d)\"></div></div><div class=\"tick\" style=\"left:calc(52% - 1px)\"></div><div class=\"tick\" style=\"left:calc(48% - 1px)\"></div></div>";
+  const line = (title, o, res, good) => "<div class=\"outcome\"><div class=\"t\"><b>" + title + "</b><span style=\"color:var(--" + (good ? "good" : "bad") + ");font-weight:600\">" + res + "</span></div>" + bar(o.R, o.D, o.T || 0, o.none) +
+    "<div class=\"sub\">Republican " + o.R + " · Democratic " + o.D + (o.T ? " · third party " + o.T : "") + " · no vote " + o.none + "</div></div>";
+  const who = o => o.R >= 26 ? "Republican wins" : o.D >= 26 ? "Democrat wins" : (o.T || 0) >= 26 ? "Third party wins" : "Nobody reaches 26";
+  let votes = 0; if (!is28) HS.forEach(x => { if (S.hsel.has(x.id)) votes += (key === "RT" ? x.RT : x.S1); });
+  let h = "<div class=\"verdict\">";
+  if (T.blocks && T.electR && T.electD) h += "<span class=\"pill good\">✓ Kingmaker. The bloc can elect either candidate</span>";
+  else if (T.blocks) h += "<span class=\"pill mid\">● Blocked. Nobody reaches 26" + (T.electR || T.electD ? ", and the bloc can elect only the " + (T.electR ? "Republican" : "Democrat") : "") + "</span>";
+  else h += "<span class=\"pill bad\">✕ Not blocked. " + who(T.own) + "</span>";
+  h += "</div><div class=\"row\" style=\"gap:24px;align-items:flex-end\"><div><div class=\"lab\">Seats in the bloc</div><div class=\"big\">" + T.k + "</div></div>" +
+    (is28 ? "" : "<div><div class=\"lab\">" + (key === "RT" ? "Votes, stand-down route" : "Votes to win them, S1") + "</div><div class=\"big\">" + fmt(votes) + "</div></div>") + "</div>";
+  if (S.hmsg) h += "<div class=\"sub\">" + S.hmsg + "</div>";
+  h += "<hr>" + line("Without the bloc", T.base, who(T.base), T.base.R < 26 && T.base.D < 26);
+  h += line("Bloc votes for its own candidate", T.own, who(T.own), T.blocks);
+  h += line("Bloc backs the Republican", T.backR, T.electR ? "Republican elected" : "Falls short of 26", T.electR);
+  h += line("Bloc backs the Democrat", T.backD, T.electD ? "Democrat elected" : "Falls short of 26", T.electD);
+  h += "<div class=\"sub\">The two ticks mark 26 of 50 from each side.</div>";
+  sc.innerHTML = h;
+}
+
+/* ---------- render ---------- */
+function render(){
+  const is28 = S.year === "2028", Y = yr();
+  $("years").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.getAttribute("data-y") === S.year));
+  $("scens").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.getAttribute("data-s") === S.scen));
+  $("natctl").style.display = is28 ? "" : "none"; $("safectl").style.display = S.scen === "S4" ? "" : "none";
+  $("natlab").textContent = "2028 national margin: " + (S.nat === 0 ? "even" : (S.nat > 0 ? "D+" : "R+") + Math.abs(S.nat).toFixed(1));
+  $("scennote").textContent = SCEN[S.scen][1];
+  const b = VB.tally(UNITS, new Set());
+  $("yearline").textContent = is28 ? "If 2028 looked like 2024 shifted to this margin: Democrat " + b.D + ", Republican " + b.R + "."
+    : "Actual result: " + Y.D + " " + b.D + ", " + Y.R + " " + b.R + " (as the states allocated them)." + (Y.other ? " Strongest other candidate: " + Y.other + "." : "");
+  renderMap(); renderScore(); renderTable(); renderHouse();
+}
+buildControls(); buildMap(); computeUnits(); loadHouse(); render();
+fetch("seats.csv").then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(t => { SEATS = parseSeats(t); loadHouse(); renderHouse(); }).catch(() => { seatErr = true; renderHouse(); });
+</script>
+</body>
+</html>
